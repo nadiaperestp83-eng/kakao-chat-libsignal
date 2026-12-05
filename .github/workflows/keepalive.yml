@@ -15,7 +15,7 @@ jobs:
       - name: Pingar o Supabase (REST root)
         run: |
           codigo=$(curl -s -o /dev/null -w "%{http_code}" \
-            "https://qsmswvhfqaeebhxtfqwh.supabase.co/rest/v1/" \
+            "https://tmfuewpxzlezjgxvcqci.supabase.co/rest/v1/" \
             -H "apikey: ${{ secrets.SIGNAL_SUPABASE_ANON_KEY }}")
           echo "Resposta do Supabase: HTTP $codigo"
 
