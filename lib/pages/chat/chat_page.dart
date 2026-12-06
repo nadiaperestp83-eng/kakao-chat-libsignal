@@ -7,7 +7,8 @@ import 'package:wechat_flutter/core/call_service.dart';
 import 'package:wechat_flutter/im/nome_contato.dart';
 import 'package:wechat_flutter/im/send_handle.dart';
 import 'package:wechat_flutter/pages/chat/chat_more_page.dart';
-import 'package:wechat_flutter/pages/group/group_details_page.dart';
+import 'package:wechat_flutter/im/local_store.dart';
+import 'package:wechat_flutter/pages/group/grupo_info_page.dart';
 import 'package:wechat_flutter/tools/wechat_flutter.dart';
 import 'package:wechat_flutter/ui/chat/chat_details_body.dart';
 import 'package:wechat_flutter/ui/chat/chat_details_row.dart';
@@ -208,6 +209,8 @@ class _ChatPageState extends State<ChatPage> {
   /// do contato, ou o nome do perfil dele, ou (por último) o e-mail.
   String get _nomeDoChat {
     if (widget.type == 2) {
+      final dynamic nomeSalvo = SignalLocalStore.getGroup(widget.id)?['name'];
+      if (nomeSalvo is String && nomeSalvo.isNotEmpty) return nomeSalvo;
       return newGroupName.isNotEmpty ? newGroupName : widget.title;
     }
     final String nome = NomeContato.nome(widget.id);
@@ -251,7 +254,23 @@ class _ChatPageState extends State<ChatPage> {
     );
 
     final Widget textos = widget.type == 2
-        ? nome
+        ? Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              nome,
+              Text(
+                _resumoMembros(),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 12.0,
+                  height: 1.15,
+                  color: Colors.black54,
+                ),
+              ),
+            ],
+          )
         : Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -281,6 +300,13 @@ class _ChatPageState extends State<ChatPage> {
         Expanded(child: textos),
       ],
     );
+  }
+
+  String _resumoMembros() {
+    final Map<String, dynamic>? g = SignalLocalStore.getGroup(widget.id);
+    final int total = ((g?['members'] as List?) ?? <dynamic>[]).length;
+    if (g != null && g['ativo'] != true) return 'Você saiu deste grupo';
+    return total == 1 ? '1 membro' : '$total membros';
   }
 
   /// Chamada de voz/vídeo (Agora). Só em conversas diretas.
@@ -408,10 +434,7 @@ class _ChatPageState extends State<ChatPage> {
         dica: 'Mais',
         tamanho: 22.0,
         onTap: () => Get.to<void>(widget.type == 2
-            ? GroupDetailsPage(
-                widget?.id ?? widget.title,
-                callBack: (v) {},
-              )
+            ? GrupoInfoPage(widget.id)
             : ChatInfoPage(widget.id)),
       ),
       const SizedBox(width: 4.0),
@@ -450,6 +473,12 @@ class _ChatPageState extends State<ChatPage> {
   @override
   void dispose() {
     super.dispose();
+    if (widget.type == 2) {
+      // Saí do grupo: zera o contador de não lidas e atualiza a lista.
+      SignalLocalStore.setUnreadCount(widget.id, 0).then((_) {
+        eventBusNewMsg.value = EventBusNewMsg(widget.id);
+      });
+    }
     canCelListener();
     Notice.removeListenerByEvent(WeChatActions.msg());
     Notice.removeListenerByEvent(WeChatActions.groupName());
