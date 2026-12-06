@@ -7,6 +7,7 @@ import 'package:wechat_flutter/im/model/chat_list.dart';
 import 'package:wechat_flutter/pages/chat/chat_page.dart';
 import 'package:wechat_flutter/tools/tr_zh.dart';
 import 'package:wechat_flutter/tools/wechat_flutter.dart';
+import 'package:wechat_flutter/ui/dialog/apagar_dialog.dart';
 import 'package:wechat_flutter/ui/chat/my_conversation_view.dart';
 import 'package:wechat_flutter/ui/edit/text_span_builder.dart';
 import 'package:wechat_flutter/ui/view/indicator_page_view.dart';
@@ -38,6 +39,11 @@ class _HomePageState extends State<HomePage>
     final List<V2TimConversation?> listChat =
         await ChatListData().chatListData();
     if (!listNoEmpty(listChat)) {
+      // Última conversa apagada: limpa a lista na tela.
+      _chatData.clear();
+      if (mounted) {
+        setState(() {});
+      }
       return;
     }
     _chatData.clear();
@@ -63,8 +69,17 @@ class _HomePageState extends State<HomePage>
         ]).then<void>((String? selected) async {
       switch (selected) {
         case '删除该聊天':
-          deleteConversationAndLocalMsgModel(id, type);
-          getChatData();
+          if (type == 2) {
+            // Grupos: só neste aparelho.
+            await deleteConversationAndLocalMsgModel(id, type);
+            getChatData();
+          } else if (mounted) {
+            await apagarConversaComDialogo(
+              this.context,
+              conversa: id,
+              aoTerminar: getChatData,
+            );
+          }
           break;
         case '标为已读':
           final num = await getUnreadMessageNumModel(type, id);
