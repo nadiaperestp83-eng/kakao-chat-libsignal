@@ -21,9 +21,13 @@ Future<void> sendTextMsg(String targetId, int type, String context,
     return;
   }
 
-  if (type == ConversationType.V2TIM_GROUP) {
-    showToast('Envio pra grupo ainda não suportado');
-    return;
+  final bool grupo = type == ConversationType.V2TIM_GROUP;
+  if (grupo) {
+    final Map<String, dynamic>? g = SignalLocalStore.getGroup(targetId);
+    if (g == null || g['ativo'] != true) {
+      showToast('Você não faz mais parte deste grupo.');
+      return;
+    }
   }
 
   final int agora = DateTime.now().millisecondsSinceEpoch;
@@ -35,7 +39,8 @@ Future<void> sendTextMsg(String targetId, int type, String context,
     id: msgID,
     timestamp: agora,
     sender: meuNumero,
-    userID: targetId,
+    userID: grupo ? null : targetId,
+    groupID: grupo ? targetId : null,
     elemType: MessageElemType.V2TIM_ELEM_TYPE_TEXT,
     textElem: V2TimTextElem(text: context),
     isSelf: true,
@@ -48,7 +53,11 @@ Future<void> sendTextMsg(String targetId, int type, String context,
 
   try {
     // Envia pela caixa de correio do Supabase (criptografado pelo SignalCore)
-    await SignalCore().enviarMensagemSegura(targetId, context, msgId: msgID);
+    if (grupo) {
+      await SignalCore().enviarMensagemGrupo(targetId, context, msgId: msgID);
+    } else {
+      await SignalCore().enviarMensagemSegura(targetId, context, msgId: msgID);
+    }
 
     // 2 = servidor recebeu (1 visto cinza). Os recibos sobem pra 6/7.
     // upgrade (e não update): se o recibo de entrega já chegou, não rebaixa.
@@ -56,7 +65,7 @@ Future<void> sendTextMsg(String targetId, int type, String context,
     eventBusNewMsg.value = EventBusNewMsg(targetId);
   } catch (e) {
     await SignalLocalStore.updateMessageStatus(targetId, msgID, 4);
-    showToast('Falha ao enviar: $e');
+    showToast(e is StateError ? e.message : 'Falha ao enviar: $e');
     eventBusNewMsg.value = EventBusNewMsg(targetId);
   }
 }
@@ -74,11 +83,15 @@ Future<void> _salvarMensagemLocal(
     'text': m.textElem?.text,
     'status': m.status,
   });
+  final bool grupo = (m.groupID ?? '').isNotEmpty;
+  final Map<String, dynamic>? infoGrupo =
+      grupo ? SignalLocalStore.getGroup(conversationId) : null;
   await SignalLocalStore.upsertConversation({
     'conversationID': conversationId,
-    'type': ConversationType.V2TIM_C2C,
-    'userID': conversationId,
-    'showName': null,
+    'type': grupo ? ConversationType.V2TIM_GROUP : ConversationType.V2TIM_C2C,
+    'userID': grupo ? null : conversationId,
+    'groupID': grupo ? conversationId : null,
+    'showName': grupo ? infoGrupo?['name'] : null,
     'faceUrl': null,
     'unreadCount': 0,
     'orderkey': m.timestamp,
