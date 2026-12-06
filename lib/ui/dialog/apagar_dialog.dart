@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:wechat_flutter/core/signal_core.dart';
+import 'package:wechat_flutter/im/local_store.dart';
 import 'package:wechat_flutter/im/nome_contato.dart';
 import 'package:wechat_flutter/tools/wechat_flutter.dart';
 
@@ -17,6 +18,8 @@ Future<EscolhaApagar?> mostrarDialogoApagar(
   required String titulo,
   required String texto,
   required String nome,
+  bool podeTodos = true,
+  String? rotuloTodos,
 }) {
   return showDialog<EscolhaApagar>(
     context: context,
@@ -84,8 +87,9 @@ Future<EscolhaApagar?> mostrarDialogoApagar(
             ),
             linha('Apagar para mim', _textoEscuro, FontWeight.w400,
                 EscolhaApagar.paraMim),
-            linha('Apagar também para $nome', _vermelho, FontWeight.w500,
-                EscolhaApagar.paraTodos),
+            if (podeTodos)
+              linha(rotuloTodos ?? 'Apagar também para $nome', _vermelho,
+                  FontWeight.w500, EscolhaApagar.paraTodos),
             linha('Cancelar', _verde, FontWeight.w600, null),
           ],
         ),
@@ -94,28 +98,56 @@ Future<EscolhaApagar?> mostrarDialogoApagar(
   );
 }
 
-/// Segurar numa mensagem → Apagar. [conversa] é o e-mail da outra pessoa.
+/// Segurar numa mensagem → Apagar. [conversa] é o e-mail da outra pessoa ou,
+/// em grupo, o id do grupo. [minha] = a mensagem é minha.
 Future<void> apagarMensagemComDialogo(
   BuildContext context, {
   required String conversa,
   required String msgId,
+  bool grupo = false,
+  bool minha = false,
 }) async {
   if (conversa.isEmpty || msgId.isEmpty) return;
+
+  bool podeTodos = true;
+  String? rotuloTodos;
+  String nome = '';
+  if (grupo) {
+    final Map<String, dynamic>? g = SignalLocalStore.getGroup(conversa);
+    final String eu =
+        ((await SharedUtil.instance.getString(Keys.account)) ?? '')
+            .trim()
+            .toLowerCase();
+    podeTodos = g != null && g['ativo'] == true && (minha || g['admin'] == eu);
+    rotuloTodos = 'Apagar para todos';
+  } else {
+    nome = NomeContato.nome(conversa);
+  }
+
   final EscolhaApagar? escolha = await mostrarDialogoApagar(
     context,
     titulo: 'Apagar mensagem?',
     texto: 'Esta ação não pode ser desfeita.',
-    nome: NomeContato.nome(conversa),
+    nome: nome,
+    podeTodos: podeTodos,
+    rotuloTodos: rotuloTodos,
   );
   if (escolha == null) return;
   try {
     if (escolha == EscolhaApagar.paraTodos) {
-      await SignalCore().apagarMensagensParaTodos(conversa, <String>[msgId]);
+      if (grupo) {
+        await SignalCore()
+            .apagarMensagensGrupoParaTodos(conversa, <String>[msgId]);
+      } else {
+        await SignalCore().apagarMensagensParaTodos(conversa, <String>[msgId]);
+      }
     } else {
       await SignalCore().apagarMensagensParaMim(conversa, <String>[msgId]);
     }
   } catch (e) {
-    showToast('Não consegui apagar para todos. Confira a conexão.');
+    showToast(e is StateError
+        ? e.message
+        : 'Não consegui apagar para todos. Confira a conexão.');
   }
 }
 
