@@ -26,8 +26,8 @@ class _ContactsPageState extends State<ContactsPage>
   StreamSubscription<dynamic>? _msgStreamSubs;
 
   final List<ContactItem> _functionButtons = <ContactItem>[
-    ContactItem(avatar: '${contactAssets}ic_new_friend.webp', title: '新的朋友'),
-    ContactItem(avatar: '${contactAssets}ic_group.webp', title: '群聊'),
+    ContactItem(avatar: 'icone:novos_amigos', title: '新的朋友'),
+    ContactItem(avatar: 'icone:grupos', title: '群聊'),
     // Etiquetas (标签) e Contas oficiais (公众号) ocultas.
   ];
   final Map<String, double> _letterPosMap = <String, double>{
