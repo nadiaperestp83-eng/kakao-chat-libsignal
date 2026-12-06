@@ -88,6 +88,67 @@ jobs:
           fi
           echo "Renomeação concluída."
 
+      # Gera o ícone do app (todas as densidades + ícone adaptável) a partir de
+      # UMA imagem: assets/icon/icone_kakao.png (1024x1024, logo sobre fundo
+      # branco). Se o arquivo não existir, mantém o ícone atual.
+      - name: Gerar ícone do app (Android)
+        shell: bash
+        run: |
+          set -euo pipefail
+          FONTE="assets/icon/icone_kakao.png"
+          if [ ! -f "$FONTE" ]; then
+            echo "AVISO: $FONTE não encontrado. Mantendo o ícone atual."
+            exit 0
+          fi
+          python3 -m pip install --quiet --break-system-packages pillow numpy \
+            || python3 -m pip install --quiet pillow numpy
+          python3 - <<'PY'
+          import os
+          import numpy as np
+          from PIL import Image
+
+          RES = "android/app/src/main/res"
+          src = Image.open("assets/icon/icone_kakao.png").convert("RGB")
+
+          # Ícone antigo (Android < 8): quadrado branco com o logo.
+          for pasta, px in (("mdpi", 48), ("hdpi", 72), ("xhdpi", 96),
+                            ("xxhdpi", 144), ("xxxhdpi", 192)):
+              d = os.path.join(RES, "mipmap-" + pasta)
+              os.makedirs(d, exist_ok=True)
+              src.resize((px, px), Image.LANCZOS).save(
+                  os.path.join(d, "ic_launcher.png"), optimize=True)
+
+          # Primeiro plano do ícone adaptável: o branco vira transparente.
+          a = src.copy()
+          arr = np.asarray(a).astype(float)
+          alfa = np.clip((255 - arr.min(axis=2)) / 255.0, 0, 1)[..., None]
+          cor = np.clip((arr - 255 * (1 - alfa)) / np.maximum(alfa, 0.02), 0, 255)
+          rgba = np.concatenate([cor, alfa * 255], axis=2).astype("uint8")
+          fg = Image.fromarray(rgba, "RGBA")
+          for pasta, px in (("mdpi", 108), ("hdpi", 162), ("xhdpi", 216),
+                            ("xxhdpi", 324), ("xxxhdpi", 432)):
+              fg.resize((px, px), Image.LANCZOS).save(
+                  os.path.join(RES, "mipmap-" + pasta, "ic_launcher_foreground.png"),
+                  optimize=True)
+
+          os.makedirs(os.path.join(RES, "mipmap-anydpi-v26"), exist_ok=True)
+          with open(os.path.join(RES, "mipmap-anydpi-v26", "ic_launcher.xml"), "w") as f:
+              f.write("""<?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_launcher_background"/>
+              <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
+          </adaptive-icon>
+          """)
+          with open(os.path.join(RES, "values", "ic_launcher_background.xml"), "w") as f:
+              f.write("""<?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="ic_launcher_background">#FFFFFF</color>
+          </resources>
+          """)
+          print("Ícone gerado.")
+          PY
+          ls android/app/src/main/res/mipmap-anydpi-v26 android/app/src/main/res/mipmap-xxxhdpi
+
       - name: Instalar JDK 17 (exigido pelo Gradle 8.7 / AGP 8.5.0)
         uses: actions/setup-java@v4
         with:
