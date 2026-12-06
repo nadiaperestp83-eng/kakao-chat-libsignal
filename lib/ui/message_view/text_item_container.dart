@@ -2,6 +2,7 @@ import 'package:extended_text/extended_text.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:wechat_flutter/tools/wechat_flutter.dart';
+import 'package:wechat_flutter/ui/dialog/apagar_dialog.dart';
 import 'package:wechat_flutter/ui/edit/text_span_builder.dart';
 import 'package:wechat_flutter/ui/w_pop/magic_pop.dart';
 
@@ -10,10 +11,16 @@ class TextItemContainer extends StatefulWidget {
   final String action;
   final bool isMyself;
 
+  /// Id da mensagem e e-mail da outra pessoa (para Apagar).
+  final String? msgId;
+  final String? conversa;
+
   TextItemContainer({
     required this.text,
     required this.action,
     this.isMyself = true,
+    this.msgId,
+    this.conversa,
   });
 
   @override
@@ -32,11 +39,17 @@ class _TextItemContainerState extends State<TextItemContainer> {
             Clipboard.setData(ClipboardData(text: widget.text));
             break;
           case 3:
+            apagarMensagemComDialogo(
+              context,
+              conversa: widget.conversa ?? '',
+              msgId: widget.msgId ?? '',
+            );
             break;
         }
       },
       pressType: PressType.longPress,
-      actions: ['复制', '转发', '收藏', '撤回', '删除'],
+      actions: ['Copiar', 'Encaminhar', 'Favoritar', 'Apagar'],
+      menuWidth: 352,
       child: Container(
         width: widget.text.length > 24 ? (Get.width - 66) - 100 : null,
         padding: EdgeInsets.all(5.0),
