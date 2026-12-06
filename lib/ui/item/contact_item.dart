@@ -7,6 +7,7 @@ import 'package:wechat_flutter/pages/contacts/public_page.dart';
 import 'package:flutter/material.dart';
 import 'package:wechat_flutter/tools/tr_zh.dart';
 import 'package:wechat_flutter/tools/wechat_flutter.dart';
+import 'package:wechat_flutter/ui/view/icone_quadrado.dart';
 
 import 'contact_view.dart';
 
@@ -73,12 +74,14 @@ class ContactItemState extends State<ContactItem> {
   @override
   Widget build(BuildContext context) {
     /// 定义左边图标Widget
-    Widget _avatarIcon = ImageView(
-      img: widget.avatar,
-      width: Constants.ContactAvatarSize,
-      height: Constants.ContactAvatarSize,
-      fit: BoxFit.cover,
-    );
+    Widget _avatarIcon = IconeQuadrado.deAvatar(
+            widget.avatar, Constants.ContactAvatarSize) ??
+        ImageView(
+          img: widget.avatar,
+          width: Constants.ContactAvatarSize,
+          height: Constants.ContactAvatarSize,
+          fit: BoxFit.cover,
+        );
 
     /// 头像圆角
     _avatarIcon = _avatarIcon;
