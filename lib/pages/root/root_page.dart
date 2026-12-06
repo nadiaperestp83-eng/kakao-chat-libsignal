@@ -96,9 +96,8 @@ class _RootPageState extends State<RootPage> {
       // O visualizador de status abre em tela cheia ao tocar num status.
       TabBarModel(
         title: trApp('Momentos', en: 'Moments', zh: '朋友圈'),
-        icon: const _IconeFork('assets/images/discover/ff_Icon_album.webp', 26.0),
-        selectIcon:
-            const _IconeFork('assets/images/discover/ff_Icon_album.webp', 26.0),
+        icon: const _IconeMomentos(ativo: false),
+        selectIcon: const _IconeMomentos(ativo: true),
         page: WeChatFriendsCircle(comoAba: true),
       ),
       TabBarModel(
@@ -128,6 +127,69 @@ Widget _tituloKakao() {
       height: 1.1,
     ),
   );
+}
+
+/// Ícone da aba Momentos: anel de status (estilo stories) com um ponto no
+/// centro. Cinza e vazado quando inativo; verde e preenchido quando ativo.
+class _IconeMomentos extends StatelessWidget {
+  const _IconeMomentos({required this.ativo});
+
+  final bool ativo;
+
+  static const Color _verde = Color.fromRGBO(8, 191, 98, 1.0);
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 2.0),
+      child: SizedBox(
+        width: 26.0,
+        height: 26.0,
+        child: CustomPaint(
+          painter: _AnelPainter(cor: ativo ? _verde : mainTextColor, ativo: ativo),
+        ),
+      ),
+    );
+  }
+}
+
+class _AnelPainter extends CustomPainter {
+  _AnelPainter({required this.cor, required this.ativo});
+
+  final Color cor;
+  final bool ativo;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final Offset centro = size.center(Offset.zero);
+    final double raio = size.width / 2 - 1.6;
+    final Paint anel = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.4
+      ..strokeCap = StrokeCap.round
+      ..color = cor;
+
+    // Três arcos com pequenos vãos, como o anel de status dos stories.
+    const int arcos = 3;
+    const double vao = 0.5;
+    const double volta = 6.283185307179586;
+    final double varredura = volta / arcos - vao;
+    for (int i = 0; i < arcos; i++) {
+      final double inicio = -1.5707963267948966 + vao / 2 + i * volta / arcos;
+      canvas.drawArc(
+          Rect.fromCircle(center: centro, radius: raio), inicio, varredura, false, anel);
+    }
+
+    final Paint ponto = Paint()
+      ..color = cor
+      ..style = ativo ? PaintingStyle.fill : PaintingStyle.stroke
+      ..strokeWidth = 2.0;
+    canvas.drawCircle(centro, size.width * 0.19, ponto);
+  }
+
+  @override
+  bool shouldRepaint(covariant _AnelPainter old) =>
+      old.cor != cor || old.ativo != ativo;
 }
 
 /// Ícone de aba feito com um asset do fork. [cinza] pinta com a cor dos
