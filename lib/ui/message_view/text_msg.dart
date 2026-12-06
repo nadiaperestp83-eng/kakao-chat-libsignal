@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:tencent_cloud_chat_sdk/models/v2_tim_message.dart';
+import 'package:wechat_flutter/im/nome_contato.dart';
 import 'package:wechat_flutter/ui/dialog/apagar_dialog.dart';
 import 'package:wechat_flutter/ui/message_view/gif_bolha.dart';
 import 'package:wechat_flutter/ui/message_view/msg_avatar.dart';
@@ -59,16 +60,18 @@ class TextMsg extends StatelessWidget {
     final GlobalModel globalModel = Provider.of<GlobalModel>(context);
     final bool self = model.sender == globalModel.account;
     final String? gifUrl = GifBolha.extrair(text);
-    List<Widget> body = <Widget>[
-      MsgAvatar(model: model, globalModel: globalModel),
-      gifUrl != null
+    final bool grupo = (model.groupID ?? '').isNotEmpty;
+    final String conversa = grupo ? model.groupID! : (model.userID ?? '');
+    final Widget bolha = gifUrl != null
           ? MagicPop(
               onValueChanged: (int value) {
                 if (value == 0) {
                   apagarMensagemComDialogo(
                     context,
-                    conversa: model.userID ?? '',
+                    conversa: conversa,
                     msgId: model.msgID ?? '',
+                    grupo: grupo,
+                    minha: self,
                   );
                 }
               },
@@ -82,8 +85,34 @@ class TextMsg extends StatelessWidget {
               action: '',
               isMyself: self,
               msgId: model.msgID,
-              conversa: model.userID,
-            ),
+              conversa: conversa,
+              grupo: grupo,
+            );
+    // Em grupo, o nome de quem mandou aparece em cima da bolha.
+    final Widget corpoBolha = (grupo && !self)
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Padding(
+                padding: const EdgeInsets.only(left: 2.0, bottom: 3.0),
+                child: Text(
+                  NomeContato.nome(model.sender ?? ''),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.black54,
+                    fontSize: 12.0,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+              bolha,
+            ],
+          )
+        : bolha;
+    List<Widget> body = <Widget>[
+      MsgAvatar(model: model, globalModel: globalModel),
+      corpoBolha,
       if (self) _Vistos(model.status),
       const Spacer(),
     ];
