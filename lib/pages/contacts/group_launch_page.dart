@@ -1,218 +1,253 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:tencent_cloud_chat_sdk/models/v2_tim_user_full_info.dart';
-import 'package:wechat_flutter/config/dictionary.dart';
-import 'package:wechat_flutter/im/friend_handle.dart';
-import 'package:wechat_flutter/im/info_handle.dart';
+import 'package:tencent_cloud_chat_sdk/enum/conversation_type.dart';
+import 'package:wechat_flutter/core/signal_core.dart';
 import 'package:wechat_flutter/im/model/contacts.dart';
-import 'package:wechat_flutter/pages/more/add_friend_details.dart';
+import 'package:wechat_flutter/pages/chat/chat_page.dart';
 import 'package:wechat_flutter/tools/wechat_flutter.dart';
-import 'package:wechat_flutter/ui/item/contact_item.dart';
-import 'package:wechat_flutter/ui/item/contact_view.dart';
-import 'package:wechat_flutter/ui/item/launch_group.dart';
+import 'package:wechat_flutter/ui/dialog/confirmar_dialog.dart';
 
+/// Criar grupo: escolhe contatos, dá um nome e abre o chat do grupo.
 class GroupLaunchPage extends StatefulWidget {
   @override
   _GroupLaunchPageState createState() => _GroupLaunchPageState();
 }
 
 class _GroupLaunchPageState extends State<GroupLaunchPage> {
-  bool isSearch = false;
-  bool showBtn = false;
-  bool isResult = false;
+  static const Color _verde = Color.fromRGBO(8, 191, 98, 1.0);
 
-  List<String> defItems = <String>['选择一个群', '面对面建群'];
-  List<Contact> _contacts = <Contact>[];
-  List<String> selectData = <String>[];
+  final List<Contact> _contatos = <Contact>[];
+  final Set<String> _selecionados = <String>{};
+  final TextEditingController _busca = TextEditingController();
+  bool _carregando = true;
+  bool _criando = false;
 
-  FocusNode searchF = FocusNode();
-  TextEditingController searchC = TextEditingController();
-  ScrollController? sC;
-
-  final Map _letterPosMap = <dynamic, dynamic>{INDEX_BAR_WORDS[0]: 0.0};
-
-  List<Widget> searchBody() {
-    if (isResult) {
-      return <Widget>[
-        const SizedBox(height: mainSpace),
-      ];
-    } else {
-      return <Widget>[
-        const SizedBox(height: mainSpace),
-      ];
-    }
-  }
+  int get _maximo => SignalCore.limiteGrupo - 1;
 
   @override
   void initState() {
     super.initState();
-    getContacts();
+    _carregar();
   }
 
-  void unFocusMethod() {
-    searchF.unfocus();
-    isSearch = false;
-    if (isResult) {
-      isResult = !isResult;
-    }
-    setState(() {});
+  @override
+  void dispose() {
+    _busca.dispose();
+    super.dispose();
   }
 
-  Future getContacts() async {
-    final List<Contact> str = await ContactsPageData().listFriend();
+  Future<void> _carregar() async {
+    try {
+      final List<Contact> lista = await ContactsPageData().listFriend();
+      lista.sort((Contact a, Contact b) =>
+          a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      _contatos
+        ..clear()
+        ..addAll(lista);
+    } catch (_) {}
+    if (mounted) setState(() => _carregando = false);
+  }
 
-    final List<Contact> listContact = str;
-    _contacts.clear();
-    _contacts.addAll(listContact);
-    _contacts
-        .sort((Contact a, Contact b) => a.nameIndex.compareTo(b.nameIndex));
-    sC = ScrollController();
+  List<Contact> get _filtrados {
+    final String q = _busca.text.trim().toLowerCase();
+    if (q.isEmpty) return _contatos;
+    return _contatos
+        .where((Contact c) =>
+            c.name.toLowerCase().contains(q) ||
+            c.identifier.toLowerCase().contains(q))
+        .toList();
+  }
 
-    /// 计算用于 IndexBar 进行定位的关键通讯录列表项的位置
-    double totalPos = ContactItemState.heightItem(false);
-    for (int i = 0; i < _contacts.length; i++) {
-      bool hasGroupTitle = true;
-      if (i > 0 &&
-          _contacts[i].nameIndex.compareTo(_contacts[i - 1].nameIndex) == 0) {
-        hasGroupTitle = false;
+  void _alternar(Contact c) {
+    setState(() {
+      if (_selecionados.contains(c.identifier)) {
+        _selecionados.remove(c.identifier);
+      } else if (_selecionados.length >= _maximo) {
+        showToast('Máximo de $_maximo pessoas além de você.');
+      } else {
+        _selecionados.add(c.identifier);
       }
+    });
+  }
 
-      if (hasGroupTitle) {
-        _letterPosMap[_contacts[i].nameIndex] = totalPos;
-      }
+  String _nomeSugerido() {
+    final List<String> nomes = _contatos
+        .where((Contact c) => _selecionados.contains(c.identifier))
+        .take(3)
+        .map((Contact c) => c.name)
+        .toList();
+    if (nomes.length == 1) return nomes.first;
+    if (nomes.length == 2) return '${nomes[0]} e ${nomes[1]}';
+    return '${nomes[0]}, ${nomes[1]} e ${nomes[2]}';
+  }
 
-      totalPos += ContactItemState.heightItem(hasGroupTitle);
+  Future<void> _criar() async {
+    if (_criando) return;
+    if (_selecionados.isEmpty) {
+      showToast('Escolha pelo menos uma pessoa.');
+      return;
     }
-    if (mounted) {
-      setState(() {});
+    final String? nome = await pedirTextoDialogo(
+      context,
+      titulo: 'Nome do grupo',
+      dica: 'Digite o nome do grupo',
+      inicial: _nomeSugerido(),
+      rotuloOk: 'Criar',
+    );
+    if (nome == null) return;
+    setState(() => _criando = true);
+    try {
+      final String gid =
+          await SignalCore().criarGrupo(nome, _selecionados.toList());
+      showToast('Grupo criado');
+      Get.off<void>(ChatPage(
+        id: gid,
+        title: nome,
+        type: ConversationType.V2TIM_GROUP,
+      ));
+    } catch (e) {
+      showToast(mensagemDeErro(e));
+      if (mounted) setState(() => _criando = false);
     }
   }
 
-  // 搜索好友
-  Future<void> search(String userName) async {
-    final List<V2TimUserFullInfo> data =
-        await getUsersProfile(<String>[userName]);
-    if (data[0].allowType != null) {
-      Get.to<void>(
-        AddFriendsDetails(
-          'search',
-          data[0].userID!,
-          data[0].faceUrl ?? '',
-          data[0].nickName ?? '',
-          data[0].gender ?? 0,
+  Widget _barraBusca() {
+    return Container(
+      color: Colors.white,
+      padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 8.0),
+      child: Container(
+        height: 38.0,
+        padding: const EdgeInsets.symmetric(horizontal: 10.0),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF2F2F7),
+          borderRadius: BorderRadius.circular(10.0),
+        ),
+        child: Row(
+          children: <Widget>[
+            const Icon(Icons.search, color: Colors.black45, size: 20.0),
+            const SizedBox(width: 8.0),
+            Expanded(
+              child: TextField(
+                controller: _busca,
+                onChanged: (String _) => setState(() {}),
+                decoration: const InputDecoration(
+                  hintText: 'Buscar contato',
+                  border: InputBorder.none,
+                  isDense: true,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _linha(Contact c) {
+    final bool marcado = _selecionados.contains(c.identifier);
+    return InkWell(
+      onTap: () => _alternar(c),
+      child: Container(
+        color: Colors.white,
+        padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
+        child: Row(
+          children: <Widget>[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6.0),
+              child: ImageView(
+                img: c.avatar,
+                width: 42.0,
+                height: 42.0,
+                fit: BoxFit.cover,
+              ),
+            ),
+            const SizedBox(width: 12.0),
+            Expanded(
+              child: Text(
+                c.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 17.0),
+              ),
+            ),
+            Icon(
+              marcado ? Icons.check_circle : Icons.radio_button_unchecked,
+              color: marcado ? _verde : Colors.black26,
+              size: 24.0,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _corpo() {
+    if (_carregando) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_contatos.isEmpty) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: 32.0),
+          child: Text(
+            'Você ainda não tem contatos.\nAdicione amigos primeiro para criar um grupo.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.black54, fontSize: 15.0, height: 1.4),
+          ),
         ),
       );
-    } else {
-      isResult = true;
-      setState(() {});
     }
+    final List<Contact> lista = _filtrados;
+    return Column(
+      children: <Widget>[
+        _barraBusca(),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              '${_selecionados.length} de $_maximo selecionados',
+              style: const TextStyle(color: Colors.black54, fontSize: 13.0),
+            ),
+          ),
+        ),
+        Expanded(
+          child: lista.isEmpty
+              ? const Center(
+                  child: Text('Nenhum contato encontrado',
+                      style: TextStyle(color: Colors.black54)),
+                )
+              : ListView.separated(
+                  itemCount: lista.length,
+                  separatorBuilder: (BuildContext c, int i) =>
+                      const Divider(height: 0.5, indent: 70.0),
+                  itemBuilder: (BuildContext c, int i) => _linha(lista[i]),
+                ),
+        ),
+      ],
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    List<Widget> body() {
-      return <Widget>[
-        const SizedBox(height: 50.0),
-        Column(
-          children: defItems
-              .map((String item) => LaunchGroupItem(item: item))
-              .toList(),
-        ),
-        Expanded(
-          child: ContactView(
-            sC: sC,
-            contacts: _contacts,
-            type: ClickType.select,
-            callback: (List<String> v) {
-              selectData = v;
-            },
+    final String rotulo =
+        _selecionados.isEmpty ? 'Criar' : 'Criar (${_selecionados.length})';
+    return Scaffold(
+      backgroundColor: appBarColor,
+      appBar: ComMomBar(
+        title: 'Criar grupo',
+        rightDMActions: <Widget>[
+          ComMomButton(
+            text: rotulo,
+            style: const TextStyle(color: Colors.white),
+            width: 78.0,
+            margin: const EdgeInsets.only(right: 10.0, top: 10.0, bottom: 10.0),
+            radius: 4.0,
+            onTap: _criando ? null : _criar,
           ),
-        )
-      ];
-    }
-
-    final ComMomButton rWidget = ComMomButton(
-      text: '确定',
-      style: const TextStyle(color: Colors.white),
-      width: 45.0,
-      margin: const EdgeInsets.all(10.0),
-      radius: 4.0,
-      onTap: () async {
-        final bool result = await createGroupChat(
-          selectData,
-          name: selectData.join(),
-        );
-        if (result) {
-          showToast('创建群组成功');
-          if (Navigator.of(context).canPop()) {
-            Navigator.of(context).pop();
-          }
-        } else {
-          showToast('创建失败');
-        }
-      },
-    );
-
-    return WillPopScope(
-      child: Scaffold(
-        backgroundColor: appBarColor,
-        appBar: ComMomBar(title: '发起群聊', rightDMActions: <Widget>[rWidget]),
-        body: Stack(
-          children: <Widget>[
-            MainInputBody(
-              child: isSearch
-                  ? GestureDetector(
-                      child: Column(children: searchBody()),
-                      onTap: () => unFocusMethod(),
-                    )
-                  : Column(children: body()),
-              onTap: () => unFocusMethod(),
-            ),
-            Container(
-              decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.8),
-                border: Border(
-                  bottom: BorderSide(
-                      color: isSearch ? Colors.green : lineColor, width: 0.3),
-                ),
-              ),
-              width: Get.width,
-              alignment: Alignment.center,
-              height: 50.0,
-              padding: const EdgeInsets.symmetric(horizontal: 10.0),
-              child: LaunchSearch(
-                searchC: searchC,
-                searchF: searchF,
-                onChanged: (String txt) {
-                  if (strNoEmpty(searchC.text)) {
-                    showBtn = true;
-                  } else {
-                    showBtn = false;
-                  }
-                  if (isResult) {
-                    isResult = false;
-                  }
-
-                  setState(() {});
-                },
-                onTap: () {
-                  setState(() => isSearch = true);
-                },
-                onSubmitted: (String txt) => search(txt),
-                delOnTap: () => setState(() {}),
-              ),
-            )
-          ],
-        ),
+        ],
       ),
-      onWillPop: () async {
-        if (isSearch) {
-          unFocusMethod();
-        } else {
-          Navigator.pop(context);
-        }
-        return true;
-      },
+      body: _corpo(),
     );
   }
 }
