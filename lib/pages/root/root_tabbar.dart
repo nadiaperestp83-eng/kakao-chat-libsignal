@@ -64,9 +64,6 @@ class RootTabBarState extends State<RootTabBar> {
     final List<Map<String, String>> actions = [
       {"title": '发起群聊', 'icon': 'assets/images/contacts_add_newmessage.png'},
       {"title": '添加朋友', 'icon': 'assets/images/ic_add_friend.webp'},
-      {"title": '扫一扫', 'icon': ''},
-      {"title": '收付款', 'icon': ''},
-      {"title": '帮助与反馈', 'icon': ''},
     ];
 
     final BottomNavigationBar bottomNavigationBar = BottomNavigationBar(
@@ -103,7 +100,7 @@ class RootTabBarState extends State<RootTabBar> {
           onTap: () => Get.to<void>(SearchPage()),
         ),
         WPopupMenu(
-          menuWidth: Get.width / 2.5,
+          menuWidth: Get.width * 0.5,
           alignment: Alignment.center,
           onValueChanged: (String value) {
             if (value.isEmpty) return;
