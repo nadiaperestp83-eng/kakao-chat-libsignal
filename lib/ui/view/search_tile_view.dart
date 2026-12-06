@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
+import 'package:wechat_flutter/tools/tr_app.dart';
 import 'package:wechat_flutter/tools/wechat_flutter.dart';
 
 import '../../tools/commom.dart';
@@ -26,7 +27,7 @@ class SearchTileView extends StatelessWidget {
               size: 50.0,
             ),
           ),
-          new Text('搜索：'),
+          new Text(trApp('Buscar: ', en: 'Search: ')),
           new Text(
             text,
             style: TextStyle(color: Colors.green),
@@ -48,7 +49,7 @@ class SearchTileView extends StatelessWidget {
             new Row(
               mainAxisAlignment: MainAxisAlignment.start,
               children: <Widget>[
-                new Text('搜一搜：'),
+                new Text(trApp('Buscar: ', en: 'Search: ')),
                 new Text(
                   text,
                   style: TextStyle(color: Colors.green),
@@ -56,7 +57,8 @@ class SearchTileView extends StatelessWidget {
               ],
             ),
             new Text(
-              '小程序、公众号、文章、朋友圈、和表情等',
+              trApp('Digite o e-mail completo da pessoa',
+                  en: 'Type the full e-mail of the person'),
               style: TextStyle(color: mainTextColor),
             )
           ],
