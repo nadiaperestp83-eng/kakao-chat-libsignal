@@ -14,6 +14,7 @@ class TextItemContainer extends StatefulWidget {
   /// Id da mensagem e e-mail da outra pessoa (para Apagar).
   final String? msgId;
   final String? conversa;
+  final bool grupo;
 
   TextItemContainer({
     required this.text,
@@ -21,6 +22,7 @@ class TextItemContainer extends StatefulWidget {
     this.isMyself = true,
     this.msgId,
     this.conversa,
+    this.grupo = false,
   });
 
   @override
@@ -43,6 +45,8 @@ class _TextItemContainerState extends State<TextItemContainer> {
               context,
               conversa: widget.conversa ?? '',
               msgId: widget.msgId ?? '',
+              grupo: widget.grupo,
+              minha: widget.isMyself,
             );
             break;
         }
