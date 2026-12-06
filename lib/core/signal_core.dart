@@ -11,6 +11,7 @@ import 'package:wechat_flutter/core/moments_service.dart';
 import 'package:wechat_flutter/core/profile_service.dart';
 import 'package:wechat_flutter/core/session_healing.dart';
 import 'package:wechat_flutter/im/local_store.dart';
+import 'package:wechat_flutter/im/nome_contato.dart';
 import 'package:wechat_flutter/tools/event/im_event.dart';
 
 /// Resultado de cifrar algo na sessão Signal sem enviar pela caixa de correio
@@ -785,6 +786,18 @@ class SignalCore {
       case 'rcpt':
         await _receberRecibo(remetente, envelope);
         break;
+      case 'gsync':
+        await _receberSyncGrupo(remetente, envelope);
+        break;
+      case 'gmsg':
+        await _receberMensagemGrupo(remetente, envelope);
+        break;
+      case 'gleave':
+        await _receberSaidaGrupo(remetente, envelope);
+        break;
+      case 'gdel':
+        await _receberApagarGrupo(remetente, envelope);
+        break;
       case 'del':
         // O outro lado apagou mensagens desta conversa "para todos".
         await _receberApagar(remetente, envelope);
@@ -1019,6 +1032,409 @@ class SignalCore {
       await SignalLocalStore.upsertConversation(c);
     }
     eventBusNewMsg.value = EventBusNewMsg(conversa);
+  }
+
+  // ------------------------------------------------------------------ grupos
+  //
+  // O grupo existe só nos aparelhos dos membros (nada no servidor). Cada
+  // mensagem é cifrada uma vez para cada membro, pelas sessões Signal
+  // individuais, e sai pela mesma caixa de mensagens das conversas diretas.
+  // Ordens do grupo (criar/alterar, sair, apagar) também viajam cifradas.
+
+  static const int limiteGrupo = 20;
+
+  List<String> _listaDeEmails(dynamic bruto) {
+    final List<dynamic> itens = bruto is List ? bruto : <dynamic>[];
+    return itens
+        .whereType<String>()
+        .map((String s) => s.trim().toLowerCase())
+        .where((String s) => s.isNotEmpty)
+        .toSet()
+        .take(limiteGrupo + 5)
+        .toList();
+  }
+
+  /// Cifra e envia [envelope] separadamente para cada pessoa de [destinos]
+  /// (menos eu). Devolve quantas receberam; lança erro se TODAS falharem.
+  Future<int> _enviarParaVarios(Iterable<String> destinos, String envelope,
+      {bool push = true}) async {
+    final List<String> lista = destinos
+        .where((String d) => d.isNotEmpty && d != _meuUserId)
+        .toSet()
+        .toList();
+    if (lista.isEmpty) return 0;
+    int enviados = 0;
+    Object? ultimoErro;
+    await _serializar<void>(() async {
+      for (final String d in lista) {
+        try {
+          await _cifrarEEnviar(d, envelope, push: push);
+          enviados++;
+        } catch (e) {
+          ultimoErro = e;
+          print('Grupo: não consegui enviar para $d: $e');
+        }
+      }
+    });
+    if (enviados == 0 && ultimoErro != null) {
+      throw ultimoErro!;
+    }
+    return enviados;
+  }
+
+  String _envelopeGrupo(Map<String, dynamic> g) {
+    return jsonEncode(<String, dynamic>{
+      'v': 1,
+      't': 'gsync',
+      'gid': g['id'],
+      'name': g['name'],
+      'admin': g['admin'],
+      'members': g['members'],
+      'rev': g['rev'],
+    });
+  }
+
+  /// Cria/atualiza a conversa do grupo na lista (nome e última mensagem).
+  Future<void> _upsertConversaGrupo(
+    Map<String, dynamic> grupo, {
+    required String texto,
+    required String remetente,
+    required bool euMesmo,
+    int naoLidasMais = 0,
+    String? msgId,
+  }) async {
+    final String gid = grupo['id'] as String;
+    final int agora = DateTime.now().millisecondsSinceEpoch;
+    final List<Map<String, dynamic>> anteriores = SignalLocalStore
+        .getConversations()
+        .where((Map<String, dynamic> c) => c['conversationID'] == gid)
+        .toList();
+    final dynamic naoLidasAntes =
+        anteriores.isEmpty ? 0 : anteriores.first['unreadCount'];
+    final int naoLidas = (naoLidasAntes is int ? naoLidasAntes : 0) + naoLidasMais;
+    await SignalLocalStore.upsertConversation(<String, dynamic>{
+      'conversationID': gid,
+      'type': 2,
+      'userID': null,
+      'groupID': gid,
+      'showName': grupo['name'],
+      'faceUrl': null,
+      'unreadCount': naoLidas,
+      'orderkey': agora,
+      'lastMessage': <String, dynamic>{
+        'msgID': msgId ?? 'gsys_$agora',
+        'timestamp': agora,
+        'sender': remetente,
+        'isSelf': euMesmo,
+        'elemType': MessageElemType.V2TIM_ELEM_TYPE_TEXT,
+        'text': texto,
+      },
+    });
+  }
+
+  /// Cria um grupo e avisa cada membro (cifrado). Devolve o id do grupo.
+  Future<String> criarGrupo(String nome, List<String> membros) async {
+    if (!_inicializado) {
+      throw StateError('SignalCore não inicializado.');
+    }
+    final String eu = _meuUserId;
+    final List<String> lista = <String>{
+      eu,
+      ...membros.map((String m) => m.trim().toLowerCase()),
+    }.where((String m) => m.isNotEmpty).toList();
+    if (lista.length < 2) {
+      throw StateError('Escolha pelo menos uma pessoa.');
+    }
+    if (lista.length > limiteGrupo) {
+      throw StateError('Um grupo aceita até $limiteGrupo pessoas.');
+    }
+    final String nomeLimpo = nome.trim();
+    if (nomeLimpo.isEmpty) {
+      throw StateError('Dê um nome ao grupo.');
+    }
+
+    final String gid =
+        'g_${DateTime.now().millisecondsSinceEpoch}_${Random().nextInt(1 << 30)}';
+    final Map<String, dynamic> grupo = <String, dynamic>{
+      'id': gid,
+      'name': nomeLimpo,
+      'admin': eu,
+      'members': lista,
+      'rev': 1,
+      'ativo': true,
+      'createdAt': DateTime.now().millisecondsSinceEpoch,
+    };
+
+    await _enviarParaVarios(lista, _envelopeGrupo(grupo));
+    await SignalLocalStore.upsertGroup(grupo);
+    await _upsertConversaGrupo(grupo,
+        texto: 'Você criou o grupo', remetente: eu, euMesmo: true);
+    eventBusNewMsg.value = EventBusNewMsg(gid);
+    return gid;
+  }
+
+  /// Só o administrador: renomeia e/ou troca a lista de membros. Quem saiu da
+  /// lista também recebe a ordem, para saber que foi removido.
+  Future<void> atualizarGrupo(String gid,
+      {String? novoNome, List<String>? novosMembros}) async {
+    if (!_inicializado) {
+      throw StateError('SignalCore não inicializado.');
+    }
+    final Map<String, dynamic>? g = SignalLocalStore.getGroup(gid);
+    if (g == null) throw StateError('Grupo não encontrado.');
+    if (g['admin'] != _meuUserId) {
+      throw StateError('Só o administrador pode alterar o grupo.');
+    }
+
+    final List<String> antigos = _listaDeEmails(g['members']);
+    final List<String> novos = novosMembros == null
+        ? antigos
+        : <String>{_meuUserId, ...novosMembros.map((String m) => m.trim().toLowerCase())}
+            .where((String m) => m.isNotEmpty)
+            .toList();
+    if (novos.length > limiteGrupo) {
+      throw StateError('Um grupo aceita até $limiteGrupo pessoas.');
+    }
+    final String nome = (novoNome ?? g['name'] as String).trim();
+    if (nome.isEmpty) throw StateError('Dê um nome ao grupo.');
+
+    final Map<String, dynamic> atualizado = <String, dynamic>{
+      ...g,
+      'name': nome,
+      'members': novos,
+      'rev': ((g['rev'] as int?) ?? 0) + 1,
+      'ativo': true,
+    };
+    await _enviarParaVarios(<String>{...antigos, ...novos}, _envelopeGrupo(atualizado));
+    await SignalLocalStore.upsertGroup(atualizado);
+
+    final String texto = nome != g['name']
+        ? 'Você renomeou o grupo para "$nome"'
+        : 'Você atualizou os membros do grupo';
+    await _upsertConversaGrupo(atualizado,
+        texto: texto, remetente: _meuUserId, euMesmo: true);
+    eventBusNewMsg.value = EventBusNewMsg(gid);
+  }
+
+  /// Sai do grupo: avisa os membros (cifrado) e apaga o grupo daqui.
+  /// Sem internet: lança erro e continua no grupo.
+  Future<void> sairDoGrupo(String gid) async {
+    final Map<String, dynamic>? g = SignalLocalStore.getGroup(gid);
+    if (g != null && g['ativo'] == true) {
+      if (!_inicializado) {
+        throw StateError('SignalCore não inicializado.');
+      }
+      final String envelope = jsonEncode(<String, dynamic>{
+        'v': 1,
+        't': 'gleave',
+        'gid': gid,
+      });
+      await _enviarParaVarios(_listaDeEmails(g['members']), envelope,
+          push: false);
+    }
+    await SignalLocalStore.deleteGroup(gid);
+    await SignalLocalStore.deleteMessages(gid);
+    await SignalLocalStore.deleteConversation(gid);
+    eventBusNewMsg.value = EventBusNewMsg(gid);
+  }
+
+  /// Envia uma mensagem de texto/GIF para todos os membros do grupo.
+  Future<void> enviarMensagemGrupo(String gid, String texto,
+      {required String msgId}) async {
+    if (!_inicializado) {
+      throw StateError('SignalCore não inicializado.');
+    }
+    final Map<String, dynamic>? g = SignalLocalStore.getGroup(gid);
+    if (g == null) throw StateError('Grupo não encontrado.');
+    if (g['ativo'] != true) {
+      throw StateError('Você não faz mais parte deste grupo.');
+    }
+    final String envelope = jsonEncode(<String, dynamic>{
+      'v': 1,
+      't': 'gmsg',
+      'gid': gid,
+      'id': msgId,
+      'text': texto,
+    });
+    await _enviarParaVarios(_listaDeEmails(g['members']), envelope);
+  }
+
+  /// Apaga mensagens do grupo para todos. Cada pessoa só pode apagar as
+  /// próprias; o administrador pode apagar qualquer uma.
+  Future<void> apagarMensagensGrupoParaTodos(
+      String gid, List<String> ids) async {
+    if (!_inicializado) {
+      throw StateError('SignalCore não inicializado.');
+    }
+    final Map<String, dynamic>? g = SignalLocalStore.getGroup(gid);
+    if (g == null || g['ativo'] != true) {
+      throw StateError('Você não faz mais parte deste grupo.');
+    }
+    final bool souAdmin = g['admin'] == _meuUserId;
+    final Set<String> pedidos = ids.where((String i) => i.isNotEmpty).toSet();
+    final List<String> permitidos = SignalLocalStore.getMessages(gid)
+        .where((Map<String, dynamic> m) =>
+            pedidos.contains(m['msgID']) &&
+            (souAdmin || m['sender'] == _meuUserId))
+        .map((Map<String, dynamic> m) => m['msgID'] as String)
+        .toList();
+    if (permitidos.isEmpty) {
+      throw StateError('Você só pode apagar para todos as suas mensagens.');
+    }
+    final String envelope = jsonEncode(<String, dynamic>{
+      'v': 1,
+      't': 'gdel',
+      'gid': gid,
+      'ids': permitidos,
+    });
+    await _enviarParaVarios(_listaDeEmails(g['members']), envelope,
+        push: false);
+    await _removerMensagensLocais(gid, permitidos);
+  }
+
+  // ---- recebimento ----
+
+  Future<void> _receberSyncGrupo(
+      String remetente, Map<String, dynamic> env) async {
+    final String gid = (env['gid'] as String?) ?? '';
+    final String nome = ((env['name'] as String?) ?? '').trim();
+    final String admin = ((env['admin'] as String?) ?? '').trim().toLowerCase();
+    final List<String> membros = _listaDeEmails(env['members']);
+    final int rev = (env['rev'] as num?)?.toInt() ?? 0;
+    if (!gid.startsWith('g_') || nome.isEmpty || nome.length > 60) return;
+    if (membros.length > limiteGrupo || !membros.contains(admin)) return;
+    if (remetente != admin) return;
+    final bool euEstou = membros.contains(_meuUserId);
+
+    final Map<String, dynamic>? atual = SignalLocalStore.getGroup(gid);
+    if (atual == null) {
+      // Grupo novo: só vale se eu estiver nele e quem mandou for o admin.
+      if (!euEstou) return;
+      final Map<String, dynamic> novo = <String, dynamic>{
+        'id': gid,
+        'name': nome,
+        'admin': admin,
+        'members': membros,
+        'rev': rev,
+        'ativo': true,
+        'createdAt': DateTime.now().millisecondsSinceEpoch,
+      };
+      await SignalLocalStore.upsertGroup(novo);
+      await _upsertConversaGrupo(novo,
+          texto: '${NomeContato.nome(remetente)} criou o grupo',
+          remetente: remetente,
+          euMesmo: false,
+          naoLidasMais: 1);
+      eventBusNewMsg.value = EventBusNewMsg(gid);
+      return;
+    }
+
+    // Grupo conhecido: só o administrador atual altera, e só com revisão maior.
+    if (remetente != atual['admin']) return;
+    final int revAtual = (atual['rev'] as num?)?.toInt() ?? 0;
+    if (rev <= revAtual) return;
+
+    final Map<String, dynamic> atualizado = <String, dynamic>{
+      ...atual,
+      'name': nome,
+      'admin': admin,
+      'members': membros,
+      'rev': rev,
+      'ativo': euEstou,
+    };
+    await SignalLocalStore.upsertGroup(atualizado);
+    final String texto = !euEstou
+        ? 'Você foi removido do grupo'
+        : (nome != atual['name']
+            ? 'Grupo renomeado para "$nome"'
+            : 'Membros do grupo atualizados');
+    await _upsertConversaGrupo(atualizado,
+        texto: texto, remetente: remetente, euMesmo: false);
+    eventBusNewMsg.value = EventBusNewMsg(gid);
+  }
+
+  Future<void> _receberMensagemGrupo(
+      String remetente, Map<String, dynamic> env) async {
+    final String gid = (env['gid'] as String?) ?? '';
+    final String id = (env['id'] as String?) ?? '';
+    final String texto = (env['text'] as String?) ?? '';
+    final Map<String, dynamic>? g = SignalLocalStore.getGroup(gid);
+    if (g == null || g['ativo'] != true || id.isEmpty) return;
+    if (!_listaDeEmails(g['members']).contains(remetente)) return;
+    final bool repetida = SignalLocalStore.getMessages(gid)
+        .any((Map<String, dynamic> m) => m['msgID'] == id);
+    if (repetida) return;
+
+    final int agora = DateTime.now().millisecondsSinceEpoch;
+    await SignalLocalStore.appendMessage(gid, <String, dynamic>{
+      'msgID': id,
+      'timestamp': agora,
+      'sender': remetente,
+      'userID': null,
+      'groupID': gid,
+      'isSelf': false,
+      'elemType': MessageElemType.V2TIM_ELEM_TYPE_TEXT,
+      'text': texto,
+      'status': 3,
+      'receiptable': false,
+      'readReceiptSent': false,
+    });
+    final String previa = texto.startsWith('[gif]') ? '[GIF]' : texto;
+    await _upsertConversaGrupo(g,
+        texto: '${NomeContato.nome(remetente)}: $previa',
+        remetente: remetente,
+        euMesmo: false,
+        naoLidasMais: 1,
+        msgId: id);
+    eventBusNewMsg.value = EventBusNewMsg(gid);
+  }
+
+  Future<void> _receberSaidaGrupo(
+      String remetente, Map<String, dynamic> env) async {
+    final String gid = (env['gid'] as String?) ?? '';
+    final Map<String, dynamic>? g = SignalLocalStore.getGroup(gid);
+    if (g == null) return;
+    final List<String> membros = _listaDeEmails(g['members']);
+    if (!membros.contains(remetente)) return;
+    final List<String> restantes =
+        membros.where((String m) => m != remetente).toList();
+    // Se o admin saiu, o próximo da lista assume (igual em todos os aparelhos).
+    final String admin = g['admin'] == remetente && restantes.isNotEmpty
+        ? restantes.first
+        : g['admin'] as String;
+    final Map<String, dynamic> atualizado = <String, dynamic>{
+      ...g,
+      'members': restantes,
+      'admin': admin,
+    };
+    await SignalLocalStore.upsertGroup(atualizado);
+    await _upsertConversaGrupo(atualizado,
+        texto: '${NomeContato.nome(remetente)} saiu do grupo',
+        remetente: remetente,
+        euMesmo: false);
+    eventBusNewMsg.value = EventBusNewMsg(gid);
+  }
+
+  Future<void> _receberApagarGrupo(
+      String remetente, Map<String, dynamic> env) async {
+    final String gid = (env['gid'] as String?) ?? '';
+    final Map<String, dynamic>? g = SignalLocalStore.getGroup(gid);
+    if (g == null) return;
+    if (!_listaDeEmails(g['members']).contains(remetente)) return;
+    final Set<String> pedidos = ((env['ids'] as List?) ?? <dynamic>[])
+        .whereType<String>()
+        .take(500)
+        .toSet();
+    if (pedidos.isEmpty) return;
+    final bool remetenteEAdmin = g['admin'] == remetente;
+    final List<String> permitidos = SignalLocalStore.getMessages(gid)
+        .where((Map<String, dynamic> m) =>
+            pedidos.contains(m['msgID']) &&
+            (remetenteEAdmin || m['sender'] == remetente))
+        .map((Map<String, dynamic> m) => m['msgID'] as String)
+        .toList();
+    if (permitidos.isEmpty) return;
+    await _removerMensagensLocais(gid, permitidos);
   }
 
   // ------------------------------------------------ autorrecuperação de sessão
