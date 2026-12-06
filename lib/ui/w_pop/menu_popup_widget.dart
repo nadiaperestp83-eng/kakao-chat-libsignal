@@ -1,10 +1,10 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:wechat_flutter/tools/tr_zh.dart';
-import 'package:wechat_flutter/config/const.dart';
-import 'package:wechat_flutter/tools/wechat_flutter.dart';
 import 'package:wechat_flutter/ui/w_pop/popup_menu_route_layout.dart';
 import 'triangle_painter.dart';
 
+/// Menu suspenso do botão "+" no topo — estilo iOS (fundo branco).
 class MenuPopWidget extends StatefulWidget {
   final BuildContext btnContext;
   final double height;
@@ -35,23 +35,26 @@ class MenuPopWidget extends StatefulWidget {
 }
 
 class _MenuPopWidgetState extends State<MenuPopWidget> {
-  int _curPage = 0;
-  final double _separatorWidth = 1;
-  final double _triangleHeight = 10;
-  bool isShow = true;
+  static const Color _fundo = Colors.white;
+  static const Color _texto = Color(0xFF1C1C1E);
+  static const Color _divisor = Color(0x1F000000);
+  static const double _alturaItem = 52;
+  static const double _triangleHeight = 8;
 
-  Color itemColor = itemBgColor;
+  bool isShow = true;
 
   late RenderBox button;
   late RenderBox overlay;
   late RelativeRect position;
+  bool _pronto = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       button = widget.btnContext.findRenderObject() as RenderBox;
-      overlay = Overlay.of(widget.btnContext)!.context.findRenderObject() as RenderBox;
+      overlay =
+          Overlay.of(widget.btnContext)!.context.findRenderObject() as RenderBox;
       position = RelativeRect.fromRect(
         Rect.fromPoints(
           button.localToGlobal(Offset(-10, 100), ancestor: overlay),
@@ -59,12 +62,15 @@ class _MenuPopWidgetState extends State<MenuPopWidget> {
         ),
         Offset.zero & overlay.size,
       );
-      setState(() {});
+      if (mounted) setState(() => _pronto = true);
     });
   }
 
+  double get _alturaLista => widget.actions.length * _alturaItem;
+
   @override
   Widget build(BuildContext context) {
+    if (!_pronto) return const SizedBox.shrink();
     return MediaQuery.removePadding(
       context: context,
       removeTop: true,
@@ -81,22 +87,29 @@ class _MenuPopWidgetState extends State<MenuPopWidget> {
             widget.menuWidth,
             widget.height,
           ),
-          child: contentBuild(),
+          child: SizedBox(
+            height: _alturaLista + _triangleHeight,
+            width: widget.menuWidth,
+            child: Material(
+              color: Colors.transparent,
+              child: _corpo(widget.menuWidth),
+            ),
+          ),
         );
       }),
     );
   }
 
-  Widget body(double width) {
+  Widget _corpo(double largura) {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
         Visibility(
           visible: isShow,
           child: CustomPaint(
-            size: Size(width, _triangleHeight),
+            size: Size(largura, _triangleHeight),
             painter: TrianglePainter(
-              color: itemBgColor,
+              color: _fundo,
               position: position,
               isInverted: true,
               size: button.size,
@@ -107,16 +120,27 @@ class _MenuPopWidgetState extends State<MenuPopWidget> {
         Visibility(
           visible: isShow,
           child: Expanded(
-            child: Stack(
-              children: <Widget>[
-                ClipRRect(
-                  borderRadius: BorderRadius.all(Radius.circular(5)),
-                  child: Container(color: itemBgColor, height: widget.menuHeight),
+            child: Container(
+              decoration: BoxDecoration(
+                color: _fundo,
+                borderRadius: BorderRadius.circular(14),
+                boxShadow: const <BoxShadow>[
+                  BoxShadow(
+                    color: Color(0x33000000),
+                    blurRadius: 18,
+                    offset: Offset(0, 6),
+                  ),
+                ],
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: Column(
+                  children: List<Widget>.generate(
+                    widget.actions.length,
+                    (int i) => _item(widget.actions[i], i == 0),
+                  ),
                 ),
-                Column(
-                  children: widget.actions.map(itemBuild).toList(),
-                ),
-              ],
+              ),
             ),
           ),
         ),
@@ -124,64 +148,61 @@ class _MenuPopWidgetState extends State<MenuPopWidget> {
     );
   }
 
-  Widget contentBuild() {
-    int _curPageChildCount = (_curPage + 1) * widget.pageMaxChildCount > widget.actions.length
-        ? widget.actions.length % widget.pageMaxChildCount
-        : widget.pageMaxChildCount;
-
-    double _curArrowWidth = 0;
-    int _curArrowCount = 0;
-    double _curPageWidth = widget.menuWidth +
-        (_curPageChildCount - 1 + _curArrowCount) * _separatorWidth +
-        _curArrowWidth;
-    return SizedBox(
-      height: widget.menuHeight + _triangleHeight,
-      width: _curPageWidth,
-      child: Material(color: Colors.transparent, child: body(_curPageWidth)),
-    );
+  IconData _icone(String titulo) {
+    switch (titulo) {
+      case '发起群聊':
+        return CupertinoIcons.chat_bubble_2_fill;
+      case '添加朋友':
+        return CupertinoIcons.person_add_solid;
+      case '扫一扫':
+        return CupertinoIcons.qrcode_viewfinder;
+      case '收付款':
+        return CupertinoIcons.creditcard_fill;
+      default:
+        return CupertinoIcons.question_circle_fill;
+    }
   }
 
-  Widget itemBuild(Map<String, String> item) {
-    var row = [
-      Padding(
-        padding: EdgeInsets.symmetric(horizontal: 10.0),
-        child: item['icon'] != null
-            ? Image.asset(item['icon']!)
-            : Icon(Icons.phone, color: Colors.white),
-      ),
-      Expanded(
-        child: Container(
-          height: 50,
-          alignment: Alignment.centerLeft,
-          decoration: BoxDecoration(
-            border: item['title'] == widget.actions[0]['title']
-                ? null
-                : Border(
-              top: BorderSide(
-                color: Colors.white.withOpacity(0.3),
-                width: 0.2,
-              ),
-            ),
-          ),
-          child: Text(
-            trZh(item['title']!),
-            style: TextStyle(color: Colors.white),
-          ),
-        ),
-      ),
-    ];
-    return TextButton(
-      onPressed: () {
-        isShow = false;
-        setState(() {});
-        Navigator.of(context).pop(item['title']);
+  Widget _item(Map<String, String> item, bool primeiro) {
+    final String titulo = item['title']!;
+    return InkWell(
+      onTap: () {
+        setState(() => isShow = false);
+        Navigator.of(context).pop(titulo);
       },
       child: Container(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.all(Radius.circular(5)),
+        height: _alturaItem,
+        padding: const EdgeInsets.only(left: 16),
+        child: Row(
+          children: <Widget>[
+            Icon(_icone(titulo), color: _texto, size: 22),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Container(
+                alignment: Alignment.centerLeft,
+                padding: const EdgeInsets.only(right: 12),
+                decoration: BoxDecoration(
+                  border: primeiro
+                      ? null
+                      : const Border(
+                          top: BorderSide(color: _divisor, width: 0.5),
+                        ),
+                ),
+                child: Text(
+                  trZh(titulo),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: _texto,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w400,
+                    decoration: TextDecoration.none,
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
-        padding: EdgeInsets.only(left: 10.0),
-        child: Row(children: row),
       ),
     );
   }
