@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'package:wechat_flutter/core/presence_service.dart';
+import 'package:wechat_flutter/core/radar_service.dart';
 import 'package:wechat_flutter/im/all_im.dart';
 import 'package:wechat_flutter/pages/settings/account_page.dart';
 import 'package:wechat_flutter/pages/settings/backup_page.dart';
@@ -87,10 +88,30 @@ class _EmBrevePage extends StatelessWidget {
 }
 
 /// Privacidade: o interruptor de "online" continua funcionando aqui.
-class _PrivacidadePage extends StatelessWidget {
+class _PrivacidadePage extends StatefulWidget {
   const _PrivacidadePage({Key? key}) : super(key: key);
 
+  @override
+  State<_PrivacidadePage> createState() => _PrivacidadePageState();
+}
+
+class _PrivacidadePageState extends State<_PrivacidadePage> {
   static const Color _verde = Color.fromRGBO(8, 191, 98, 1.0);
+
+  @override
+  void initState() {
+    super.initState();
+    RadarService.instance.carregar();
+  }
+
+  Future<void> _mudarRadar(bool valor) async {
+    try {
+      await RadarService.instance.definir(valor);
+    } catch (_) {
+      showToast(trApp('Não consegui salvar. Tente de novo.',
+          en: 'Could not save. Try again.'));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -123,6 +144,31 @@ class _PrivacidadePage extends StatelessWidget {
                   value: ligado,
                   onChanged: (bool v) =>
                       PresenceService.instance.definirCompartilhamento(v),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 10.0),
+          Container(
+            color: Colors.white,
+            child: ValueListenableBuilder<bool>(
+              valueListenable: RadarService.instance.aparecer,
+              builder: (BuildContext context, bool ligado, Widget? _) {
+                return SwitchListTile(
+                  secondary: const Icon(Icons.radar,
+                      color: Colors.black87, size: 26.0),
+                  activeColor: _verde,
+                  title: Text(
+                      trApp('Aparecer no Radar de amigos',
+                          en: 'Show me on Friends Radar'),
+                      style: _inter(17.0, FontWeight.w400)),
+                  subtitle: Text(
+                      trApp(
+                          'Seu nome e e-mail (parcial) aparecem como sugestão para outros usuários adicionarem você.',
+                          en: 'Your name and a partial e-mail appear as a suggestion for other users to add you.'),
+                      style: _inter(13.0, FontWeight.w400, cor: Colors.black45)),
+                  value: ligado,
+                  onChanged: _mudarRadar,
                 );
               },
             ),
