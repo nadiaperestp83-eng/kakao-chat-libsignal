@@ -8,6 +8,7 @@ import 'package:wechat_flutter/pages/mine/code_page.dart';
 import 'package:wechat_flutter/pages/more/add_friend_details.dart';
 import 'package:wechat_flutter/pages/root/user_page.dart';
 import 'package:wechat_flutter/provider/global_model.dart';
+import 'package:wechat_flutter/tools/tr_app.dart';
 import 'package:wechat_flutter/tools/wechat_flutter.dart';
 import 'package:wechat_flutter/ui/view/list_tile_view.dart';
 import 'package:wechat_flutter/ui/view/search_main_view.dart';
@@ -30,7 +31,7 @@ class _AddFriendPageState extends State<AddFriendPage> {
 
   Widget buildItem(Map<String, String> item) {
     return new ListTileView(
-      border: item['title'] == '雷达加朋友'
+      border: item['id'] == 'radar'
           ? null
           : Border(top: BorderSide(color: lineColor, width: 0.2)),
       title: item['title']!,
@@ -39,7 +40,13 @@ class _AddFriendPageState extends State<AddFriendPage> {
           ? item['icon']!
           : 'assets/images/favorite.webp',
       fit: BoxFit.cover,
-      onPressed: () => Get.to<void>(new UserPage()),
+      onPressed: () {
+        if (item['id'] == 'radar') {
+          Get.to<void>(new UserPage());
+        } else {
+          showToast(trApp('Em breve', en: 'Coming soon'));
+        }
+      },
     );
   }
 
@@ -48,39 +55,23 @@ class _AddFriendPageState extends State<AddFriendPage> {
 
     List<Map<String, String>> data = [
       {
+        'id': 'radar',
         'icon': contactAssets + 'ic_reda.webp',
-        'title': '雷达加朋友',
-        'label': '添加身边的朋友',
+        'title': trApp('Radar de amigos', en: 'Friends Radar'),
+        'label': trApp('Veja quem está no app e adicione',
+            en: 'See who is on the app and add them'),
       },
       {
-        'icon': contactAssets + 'ic_group.webp',
-        'title': '面对面建群',
-        'label': '与身边的朋友进入同一个群聊'
-      },
-      {
+        'id': 'scan',
         'icon': contactAssets + 'ic_scanqr.webp',
-        'title': '扫一扫',
-        'label': '扫描二维码名片',
-      },
-      {
-        'icon': contactAssets + 'ic_new_friend.webp',
-        'title': '手机联系人',
-        'label': '添加或邀请通讯录中的朋友',
-      },
-      {
-        'icon': contactAssets + 'ic_offical.webp',
-        'title': '公众号',
-        'label': '获取更多资讯和服务',
-      },
-      {
-        'icon': contactAssets + 'ic_search_wework.webp',
-        'title': '企业微信联系人',
-        'label': '通过手机号搜索企业微信用户',
+        'title': trApp('Escanear', en: 'Scan'),
+        'label': trApp('Escanear QR code de contato',
+            en: 'Scan a contact QR code'),
       },
     ];
     var content = [
       new SearchMainView(
-        text: '微信号/手机号',
+        text: trApp('E-mail do amigo', en: "Friend's e-mail"),
         onTap: () {
           isSearch = true;
           setState(() {});
@@ -93,7 +84,8 @@ class _AddFriendPageState extends State<AddFriendPage> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: <Widget>[
             new Text(
-              '我的微信号：${currentUser ?? '[${model.account}]'}',
+              trApp('Meu e-mail: ', en: 'My e-mail: ') +
+                  '${currentUser ?? model.account}',
               style: TextStyle(color: mainTextColor, fontSize: 14.0),
             ),
             new SizedBox(width: mainSpace * 1.5),
@@ -120,7 +112,7 @@ class _AddFriendPageState extends State<AddFriendPage> {
           height: 110.0,
           alignment: Alignment.center,
           child: new Text(
-            '该用户不存在',
+            trApp('Usuário não encontrado', en: 'User not found'),
             style: TextStyle(color: mainTextColor),
           ),
         ),
@@ -171,11 +163,11 @@ class _AddFriendPageState extends State<AddFriendPage> {
     setState(() {});
   }
 
-  // 搜索好友
+  // Buscar amigo
   Future search(String userName) async {
     final List<V2TimUserFullInfo> data = await getUsersProfile([userName]);
     if (data.isEmpty) {
-      showToast('该用户不存在【可搜"188"或"18888"试试】');
+      showToast(trApp('Usuário não encontrado', en: 'User not found'));
       return;
     }
     setState(() {
@@ -211,7 +203,8 @@ class _AddFriendPageState extends State<AddFriendPage> {
             controller: searchC,
             style: TextStyle(textBaseline: TextBaseline.alphabetic),
             decoration:
-                InputDecoration(hintText: '微信号/手机号', border: InputBorder.none),
+                InputDecoration(hintText: trApp('E-mail do amigo', en: "Friend's e-mail"),
+                    border: InputBorder.none),
             onChanged: (txt) {
               if (strNoEmpty(searchC.text))
                 showBtn = true;
@@ -251,7 +244,7 @@ class _AddFriendPageState extends State<AddFriendPage> {
         backgroundColor: appBarColor,
         appBar: new ComMomBar(
           leadingW: isSearch ? leading : null,
-          title: '添加朋友',
+          title: trApp('Adicionar amigo', en: 'Add friend'),
           titleW: isSearch ? new Row(children: searchView()) : null,
         ),
         body: bodyView,
