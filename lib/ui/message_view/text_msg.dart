@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:tencent_cloud_chat_sdk/models/v2_tim_message.dart';
+import 'package:wechat_flutter/ui/dialog/apagar_dialog.dart';
 import 'package:wechat_flutter/ui/message_view/gif_bolha.dart';
 import 'package:wechat_flutter/ui/message_view/msg_avatar.dart';
 import 'package:wechat_flutter/ui/message_view/text_item_container.dart';
+import 'package:wechat_flutter/ui/w_pop/magic_pop.dart';
 
 import '../../provider/global_model.dart';
 
@@ -60,11 +62,27 @@ class TextMsg extends StatelessWidget {
     List<Widget> body = <Widget>[
       MsgAvatar(model: model, globalModel: globalModel),
       gifUrl != null
-          ? GifBolha(url: gifUrl, meu: self)
+          ? MagicPop(
+              onValueChanged: (int value) {
+                if (value == 0) {
+                  apagarMensagemComDialogo(
+                    context,
+                    conversa: model.userID ?? '',
+                    msgId: model.msgID ?? '',
+                  );
+                }
+              },
+              pressType: PressType.longPress,
+              actions: <String>['Apagar'],
+              menuWidth: 100,
+              child: GifBolha(url: gifUrl, meu: self),
+            )
           : TextItemContainer(
-              text: text ?? '文字为空',
+              text: text,
               action: '',
               isMyself: self,
+              msgId: model.msgID,
+              conversa: model.userID,
             ),
       if (self) _Vistos(model.status),
       const Spacer(),
