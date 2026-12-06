@@ -6,6 +6,14 @@ on:
     branches: [main]
   workflow_dispatch: {}
 
+env:
+  # Novo identificador do app Android (applicationId / namespace).
+  NOVO_PACOTE_ANDROID: com.kakao.messenger.labs
+  # Novo nome interno do projeto Dart (pubspec + imports).
+  NOVO_NOME_DART: kakao_flutter
+  # Nome que o usuário vê (ícone, textos).
+  NOME_VISIVEL: Kakaô
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -13,6 +21,72 @@ jobs:
     steps:
       - name: Checkout do código
         uses: actions/checkout@v4
+
+      # Só Android. Roda em cima do código baixado: o repositório continua
+      # com os nomes antigos e o APK sai com os novos.
+      - name: Renomear pacote e nome do app (Android)
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C.UTF-8
+
+          ANTIGO_PACOTE="com.example.wechat_flutter"
+          ANTIGO_DIR="com/example/wechat_flutter"
+          NOVO_DIR="$(echo "$NOVO_PACOTE_ANDROID" | tr '.' '/')"
+
+          echo "==> 1/5 Nome interno do projeto Dart -> $NOVO_NOME_DART"
+          sed -i "s/^name: wechat_flutter\$/name: $NOVO_NOME_DART/" pubspec.yaml
+          # Só 'package:wechat_flutter/...'. Não mexe em wechat_assets_picker,
+          # wechat_camera_picker nem no arquivo lib/tools/wechat_flutter.dart.
+          find lib -type f -name '*.dart' -print0 \
+            | xargs -0 sed -i "s#package:wechat_flutter/#package:$NOVO_NOME_DART/#g"
+
+          echo "==> 2/5 Pacote Android -> $NOVO_PACOTE_ANDROID"
+          # build.gradle, manifests, google-services.json, .java e .kt
+          grep -rIl --exclude-dir=build --exclude-dir=.gradle "$ANTIGO_PACOTE" android \
+            | xargs -r sed -i "s/$ANTIGO_PACOTE/$NOVO_PACOTE_ANDROID/g"
+
+          echo "==> 3/5 Mover as pastas das classes Android"
+          for base in java kotlin; do
+            ORIGEM="android/app/src/main/$base/$ANTIGO_DIR"
+            DESTINO="android/app/src/main/$base/$NOVO_DIR"
+            if [ -d "$ORIGEM" ]; then
+              mkdir -p "$(dirname "$DESTINO")"
+              mv "$ORIGEM" "$DESTINO"
+              rmdir -p --ignore-fail-on-non-empty \
+                "android/app/src/main/$base/$(dirname "$ANTIGO_DIR")" 2>/dev/null || true
+            fi
+          done
+
+          echo "==> 4/5 Nome visível do app -> $NOME_VISIVEL"
+          # Nome embaixo do ícone
+          sed -i "s/android:label=\"wechat_flutter\"/android:label=\"$NOME_VISIVEL\"/" \
+            android/app/src/main/AndroidManifest.xml
+          # Textos: só o que está entre aspas (não mexe em nomes de classes)
+          sed -i "/=> \"/ s/WeChat/$NOME_VISIVEL/g; /=> \"/ s/微信/$NOME_VISIVEL/g" \
+            lib/generated/i18n.dart
+          sed -i "s/WeChat/$NOME_VISIVEL/g" lib/tools/tr_zh.dart
+          sed -i "s/appName = 'WeChat'/appName = '$NOME_VISIVEL'/" lib/provider/global_model.dart
+          sed -i "s/appName: 'WeChat'/appName: '$NOME_VISIVEL'/" lib/core/call_service.dart
+
+          echo "==> 5/5 Conferindo"
+          grep -n "^name:" pubspec.yaml
+          grep -n "namespace\|applicationId" android/app/build.gradle
+          grep -n "android:label\|package=" android/app/src/main/AndroidManifest.xml
+          grep -n "package_name" android/app/google-services.json
+          find android/app/src/main -name '*.java' -o -name '*.kt' | sort
+          head -n 1 android/app/src/main/kotlin/$NOVO_DIR/MainActivity.kt
+
+          if grep -rIn --exclude-dir=build --exclude-dir=.gradle "$ANTIGO_PACOTE" android; then
+            echo "ERRO: sobrou o pacote antigo no Android."; exit 1
+          fi
+          if grep -rn "package:wechat_flutter/" lib; then
+            echo "ERRO: sobrou import do nome antigo no Dart."; exit 1
+          fi
+          if [ -d "android/app/src/main/kotlin/$ANTIGO_DIR" ] || [ -d "android/app/src/main/java/$ANTIGO_DIR" ]; then
+            echo "ERRO: pasta antiga ainda existe."; exit 1
+          fi
+          echo "Renomeação concluída."
 
       - name: Instalar JDK 17 (exigido pelo Gradle 8.7 / AGP 8.5.0)
         uses: actions/setup-java@v4
