@@ -785,6 +785,14 @@ class SignalCore {
       case 'rcpt':
         await _receberRecibo(remetente, envelope);
         break;
+      case 'del':
+        // O outro lado apagou mensagens desta conversa "para todos".
+        await _receberApagar(remetente, envelope);
+        break;
+      case 'delchat':
+        // O outro lado apagou a conversa inteira "para todos".
+        await _apagarConversaLocal(remetente);
+        break;
       case 'rst':
         // Pacote de inicialização da sessão renegociada: o simples fato de
         // ter sido decifrado já restabeleceu a sessão.
@@ -894,6 +902,123 @@ class SignalCore {
         tipo == 'read' ? StatusMensagem.lida : StatusMensagem.entregue;
     await SignalLocalStore.upgradeMessageStatus(remetente, ids, status);
     eventBusNewMsg.value = EventBusNewMsg(remetente);
+  }
+
+  // ---------------------------------------------------- apagar mensagens
+
+  /// Apaga mensagens só neste aparelho.
+  Future<void> apagarMensagensParaMim(String conversa, List<String> ids) {
+    return _removerMensagensLocais(conversa, ids);
+  }
+
+  /// Apaga nos dois aparelhos. A ordem viaja cifrada, como qualquer mensagem.
+  /// Se não der para enviar (sem internet), lança erro e NADA é apagado.
+  Future<void> apagarMensagensParaTodos(
+      String conversa, List<String> ids) async {
+    if (!_inicializado) {
+      throw StateError('SignalCore não inicializado.');
+    }
+    final List<String> lista =
+        ids.where((String i) => i.isNotEmpty).toSet().toList();
+    if (lista.isEmpty) return;
+    final String envelope = jsonEncode(<String, dynamic>{
+      'v': 1,
+      't': 'del',
+      'ids': lista,
+    });
+    await _serializar<void>(
+        () => _cifrarEEnviar(conversa, envelope, push: false));
+    await _removerMensagensLocais(conversa, lista);
+  }
+
+  /// Apaga a conversa inteira só neste aparelho.
+  Future<void> apagarConversaParaMim(String conversa) {
+    return _apagarConversaLocal(conversa);
+  }
+
+  /// Apaga a conversa inteira nos dois aparelhos. Sem internet: lança erro e
+  /// nada é apagado.
+  Future<void> apagarConversaParaTodos(String conversa) async {
+    if (!_inicializado) {
+      throw StateError('SignalCore não inicializado.');
+    }
+    final String envelope = jsonEncode(<String, dynamic>{
+      'v': 1,
+      't': 'delchat',
+    });
+    await _serializar<void>(
+        () => _cifrarEEnviar(conversa, envelope, push: false));
+    await _apagarConversaLocal(conversa);
+  }
+
+  /// Ordem recebida: só mexe na conversa com quem mandou (o remetente é
+  /// autenticado pela própria sessão Signal).
+  Future<void> _receberApagar(
+      String remetente, Map<String, dynamic> envelope) async {
+    final List<String> ids = ((envelope['ids'] as List?) ?? <dynamic>[])
+        .whereType<String>()
+        .take(500)
+        .toList();
+    if (ids.isEmpty) return;
+    await _removerMensagensLocais(remetente, ids);
+  }
+
+  Future<void> _apagarConversaLocal(String conversa) async {
+    await SignalLocalStore.deleteMessages(conversa);
+    await SignalLocalStore.deleteConversation(conversa);
+    eventBusNewMsg.value = EventBusNewMsg(conversa);
+  }
+
+  /// Tira as mensagens do histórico e acerta a última mensagem e o contador
+  /// de não lidas da conversa.
+  Future<void> _removerMensagensLocais(
+      String conversa, List<String> ids) async {
+    final Set<String> alvo = ids.toSet();
+    final List<Map<String, dynamic>> removidas = SignalLocalStore
+        .getMessages(conversa)
+        .where((Map<String, dynamic> m) => alvo.contains(m['msgID']))
+        .toList();
+    if (removidas.isEmpty) return;
+
+    final int naoLidasRemovidas = removidas
+        .where((Map<String, dynamic> m) =>
+            m['isSelf'] != true &&
+            m['receiptable'] == true &&
+            m['readReceiptSent'] != true)
+        .length;
+
+    for (final Map<String, dynamic> m in removidas) {
+      await SignalLocalStore.removeMessage(conversa, m['msgID'] as String);
+    }
+
+    final List<Map<String, dynamic>> conversas = SignalLocalStore
+        .getConversations()
+        .where((Map<String, dynamic> c) => c['conversationID'] == conversa)
+        .toList();
+    if (conversas.isNotEmpty) {
+      final Map<String, dynamic> c = Map<String, dynamic>.from(conversas.first);
+      final List<Map<String, dynamic>> restantes =
+          SignalLocalStore.getMessages(conversa);
+      final dynamic ultima = c['lastMessage'];
+      if (restantes.isNotEmpty) {
+        final Map<String, dynamic> m = restantes.last;
+        c['lastMessage'] = <String, dynamic>{
+          'msgID': m['msgID'],
+          'timestamp': m['timestamp'],
+          'sender': m['sender'],
+          'isSelf': m['isSelf'],
+          'elemType': m['elemType'],
+          'text': m['text'],
+        };
+      } else if (ultima is Map) {
+        c['lastMessage'] = <String, dynamic>{...ultima, 'text': ''};
+      }
+      final int naoLidas = (c['unreadCount'] as int?) ?? 0;
+      c['unreadCount'] =
+          naoLidas > naoLidasRemovidas ? naoLidas - naoLidasRemovidas : 0;
+      await SignalLocalStore.upsertConversation(c);
+    }
+    eventBusNewMsg.value = EventBusNewMsg(conversa);
   }
 
   // ------------------------------------------------ autorrecuperação de sessão
