@@ -86,12 +86,13 @@ Future<void> _salvarMensagemLocal(
   final bool grupo = (m.groupID ?? '').isNotEmpty;
   final Map<String, dynamic>? infoGrupo =
       grupo ? SignalLocalStore.getGroup(conversationId) : null;
+  final dynamic nomeGrupo = infoGrupo == null ? null : infoGrupo['name'];
   await SignalLocalStore.upsertConversation({
     'conversationID': conversationId,
     'type': grupo ? ConversationType.V2TIM_GROUP : ConversationType.V2TIM_C2C,
     'userID': grupo ? null : conversationId,
     'groupID': grupo ? conversationId : null,
-    'showName': grupo ? infoGrupo?['name'] : null,
+    'showName': nomeGrupo,
     'faceUrl': null,
     'unreadCount': 0,
     'orderkey': m.timestamp,
