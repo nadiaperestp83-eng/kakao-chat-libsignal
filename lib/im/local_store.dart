@@ -13,16 +13,19 @@ class SignalLocalStore {
   static const _boxMessages = 'signal_messages_box';
   static const _boxConversations = 'signal_conversations_box';
   static const _boxContacts = 'signal_contacts_box';
+  static const _boxGroups = 'signal_groups_box';
 
   static late Box<String> _messages;
   static late Box<String> _conversations;
   static late Box<String> _contacts;
+  static late Box<String> _groups;
 
   static Future<void> init() async {
     await Hive.initFlutter();
     _messages = await Hive.openBox<String>(_boxMessages);
     _conversations = await Hive.openBox<String>(_boxConversations);
     _contacts = await Hive.openBox<String>(_boxContacts);
+    _groups = await Hive.openBox<String>(_boxGroups);
   }
 
   // ---------- Mensagens ----------
@@ -179,5 +182,28 @@ class SignalLocalStore {
 
   static Future<void> saveSelfProfile(String phone, Map<String, dynamic> perfil) async {
     await _contacts.put('self:$phone', jsonEncode(perfil));
+  }
+  // ---------- Grupos ----------
+  // Chave: groupId. Valor: JSON {id, name, admin, members[], rev, ativo,
+  // createdAt}. O grupo existe só nos aparelhos dos membros.
+
+  static List<Map<String, dynamic>> getGroups() {
+    return _groups.values
+        .map((v) => jsonDecode(v) as Map<String, dynamic>)
+        .toList();
+  }
+
+  static Map<String, dynamic>? getGroup(String groupId) {
+    final bruto = _groups.get(groupId);
+    if (bruto == null) return null;
+    return jsonDecode(bruto) as Map<String, dynamic>;
+  }
+
+  static Future<void> upsertGroup(Map<String, dynamic> grupo) async {
+    await _groups.put(grupo['id'] as String, jsonEncode(grupo));
+  }
+
+  static Future<void> deleteGroup(String groupId) async {
+    await _groups.delete(groupId);
   }
 }
